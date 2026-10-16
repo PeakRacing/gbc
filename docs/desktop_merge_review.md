@@ -63,7 +63,7 @@ EI/DI/consecutive-EI, HALT wakeup, palette 7, CGB priority, normal/fast DMA
 and double-speed timer/PPU tests.
 
 The low-memory test uses RGB565, DMG only, no framebuffer, filesystem, SRAM or
-audio. On Windows x64 it reports `sizeof(gbc_t)=18432`, WRAM/VRAM 8192 bytes each,
+audio. At the original merge checkpoint Windows x64 reported `sizeof(gbc_t)=18432`; the 2026-10-16 recheck is 18464 after later mapping/run fields. WRAM/VRAM remain 8192 bytes each,
 and a 320-byte pixel line. Static initialization, borrowed ROM loading, rendering
 144 lines and deinitialization use zero heap allocations. This does not include
 the caller's ROM backing storage, platform resources or stack, and does not

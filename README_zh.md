@@ -84,6 +84,11 @@ gbc_load_rom(gbc, rom_data, rom_size);
 | `GBC_COLOR_SWAP` | `0` | RGB565 字节序交换，适配部分 SPI 屏 |
 | `GBC_USE_FS` | `1` | 启用文件系统 ROM 加载 |
 | `GBC_ENABLE_SRAM_SAVE` | `(GBC_USE_FS)` | 启用 battery RAM 存档到 `.sav` 文件；`GBC_USE_FS=0` 时自动关闭 |
+| `GBC_ENABLE_RTC_SAVE` | `(GBC_ENABLE_SRAM_SAVE)` | RTC文件保存；关机期间暂停 |
+| `GBC_ENABLE_SAVE_STATE` | `0` | 文件即时存档，需要文件系统 |
+| `GBC_ENABLE_BOOT_ROM` | `0` | 引用调用方提供的DMG/CGB启动镜像 |
+| `GBC_ENABLE_FAST_RUN` | `0` | 可选FAST执行，选择FAST时才分配独立工作区 |
+| `GBC_HALT_BATCH_CYCLES` | `4` | HALT空闲周期批处理上限，不是CPU倍速 |
 | `GBC_ROM_STREAM` | `0` | `1` 时从文件流式读取 ROM bank，配合 LRU 缓存 |
 | `GBC_ROM_CACHE_BANKS` | `4` | 流式 ROM 模式下的 16 KiB bank LRU 缓存数量 |
 | `GBC_LOG_LEVEL` | `GBC_LOG_LEVEL_INFO` | 日志级别 |
@@ -111,6 +116,13 @@ gbc_load_rom(gbc, rom_data, rom_size);
 - `gbc_log_printf`
 - `gbc_get_ticks` / `gbc_delay`
 - `gbc_initex` / `gbc_deinitex` / `gbc_frame` — 可选生命周期钩子
+- 持久化：`gbc_file_sync`、`gbc_file_replace`、`gbc_file_remove`、`gbc_file_exists`；替换失败必须保留旧文件。
+- 即时存档：`gbc_state_loaded` 清空平台音频队列及绘制节拍。
+
+SDL使用 `--boot-rom image.bin` 指定镜像；默认快速启动。F6保存RAM/RTC，
+F5保存即时存档，F9恢复；退出保存失败允许重试或明确放弃。
+参见[存档接口](docs/storage.md)、[Boot ROM](docs/boot_rom.md)。
+默认宏集中在 `inc/gbc_default.h`，端口配置仅覆盖平台选择，未重复列出的宏仍生效。
 
 ## 当前兼容性限制
 
@@ -136,6 +148,18 @@ gbc_load_rom(gbc, rom_data, rom_size);
 在 `sdl/sdl2` 执行 `xmake build low_memory_test && xmake run low_memory_test`，
 验证 RGB565 逐行绘制、DMG bank 边界、ROM 引用生命周期，以及关闭文件系统、声音和
 SRAM 后的零实例/卡带/热路径分配。主机测试不代表真实单片机帧率或栈占用。
+
+## 核心差分回归
+
+在仓库根目录运行 `python tests/performance_regression.py --render-matrix`，
+或在 `sdl/sdl2` 运行 `xmake run differential_test`。
+基线为 `86195571fac4fea3301758bcc92a5a14e6960172`；编译器按 `--cc`、`CC`、
+PATH中的GCC选择，并保留旧Windows路径回退。缺少Git历史时可通过
+`--reference-dir` 提供该基线源码导出目录。该测试包含timer、PPU、APU、HALT，
+验证行为一致性，不提供运行速度门槛或MCU性能承诺。
+
+非法SM83 opcode会记录错误、设置gbc_quit并返回零周期；调用方须在零进展时停止。
+参见[外部报告逐项审核](docs/external_review_20261016.md)。
 
 ## 可选音频播放适配
 

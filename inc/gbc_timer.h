@@ -13,7 +13,7 @@
 
 typedef struct {
     uint16_t div_counter;
-    uint16_t tima_counter;
+    uint16_t tima_counter; /* Reserved for GSTA v1/struct compatibility; not a timer accumulator. */
     uint8_t tima_reload_delay;
 } gbc_timer_t;
 

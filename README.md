@@ -99,6 +99,8 @@ All macros are set in `port/gbc_conf.h`. Defaults are tuned for PC/SDL debugging
 | `GBC_ENABLE_RTC_SAVE` | `(GBC_ENABLE_SRAM_SAVE)` | MBC3 `.rtc` sidecar; offline time is paused |
 | `GBC_ENABLE_SAVE_STATE` | `0` | Versioned file snapshots; requires filesystem |
 | `GBC_ENABLE_BOOT_ROM` | `0` | Borrow an externally supplied DMG/CGB boot image |
+| `GBC_ENABLE_FAST_RUN` | `0` | Optional FAST execution; allocates a workspace only when selected |
+| `GBC_HALT_BATCH_CYCLES` | `4` | Maximum idle HALT batch; not a CPU speed multiplier |
 | `GBC_ROM_STREAM` | `0` | `1`: stream ROM banks from file with LRU bank cache |
 | `GBC_ROM_CACHE_BANKS` | `4` | Number of 16 KiB ROM cache banks for streaming mode |
 | `GBC_LOG_LEVEL` | `GBC_LOG_LEVEL_INFO` | Log verbosity |
@@ -169,9 +171,12 @@ This host test does not establish MCU frame rate or stack requirements.
 
 The JR operand fetch fix and exact timer/PPU/APU fast paths were reviewed and
 transferred from the F1C200S port. `python tests/performance_regression.py`
-compares against immutable commit `8619557`: all DIV/TAC values, scanline mode
+compares against immutable commit `86195571fac4fea3301758bcc92a5a14e6960172`: all DIV/TAC values, scanline mode
 boundaries with dynamic OAM, and two million APU steps including every PCM byte.
-It requires that Git history and GCC are available; use `--cc` to select GCC.
+Select the compiler via `--cc`, `CC`, or PATH GCC (with a legacy Windows fallback).
+Source archives and shallow clones can use `--reference-dir` with exported
+baseline sources. This validates semantic equivalence, not a speed threshold.
+`xmake run differential_test` runs the matrix from `sdl/sdl2`.
 Sound-enabled builds now emit silent PCM at the configured cadence with NR52
 off while channel clocks remain frozen. No new configuration or save format is
 introduced. Board-only scaling, profiling hooks and compiler LTO flags stay in
@@ -183,6 +188,11 @@ CPU clocks while retaining 4-clock peripheral/PCM granularity. See
 [performance review](docs/performance_review.md) for checks and board results.
 Run `python tests/performance_regression.py --render-matrix` for the expanded
 renderer and idle HALT differential matrix.
+
+Illegal SM83 opcodes stop execution with an error log, `gbc_quit=1`, and a zero
+cycle return; callers of `gbc_step`/`gbc_run_cycles` must stop on zero progress.
+Defaults live in `inc/gbc_default.h`; port headers override platform choices.
+See [external-report review](docs/external_review_20261016.md).
 
 ## Optional playback adaptation
 
