@@ -14,9 +14,9 @@ void gbc_joypad_reset(gbc_t *gbc)
 void gbc_joypad_set(gbc_t *gbc, gbc_key_t key, uint8_t pressed)
 {
     uint8_t mask;
-    uint8_t old_state = gbc->joypad.state;
+    uint8_t old_lines = gbc_joypad_read(gbc);
 
-    if (key >= GBC_KEY_COUNT) {
+    if ((unsigned)key >= GBC_KEY_COUNT) {
         return;
     }
     mask = (uint8_t)(1U << key);
@@ -25,7 +25,7 @@ void gbc_joypad_set(gbc_t *gbc, gbc_key_t key, uint8_t pressed)
     } else {
         gbc->joypad.state |= mask;
     }
-    if (old_state != gbc->joypad.state && pressed) {
+    if (old_lines & (uint8_t)~gbc_joypad_read(gbc) & 0x0F) {
         gbc_mmu_request_interrupt(gbc, GBC_IF_JOYPAD);
     }
 }
@@ -35,16 +35,20 @@ uint8_t gbc_joypad_read(gbc_t *gbc)
     uint8_t result = (uint8_t)(0xC0 | gbc->joypad.select | 0x0F);
 
     if ((gbc->joypad.select & 0x10) == 0) {
-        result = (uint8_t)((result & 0xF0) | (gbc->joypad.state & 0x0F));
+        result &= (uint8_t)(0xF0 | (gbc->joypad.state & 0x0F));
     }
     if ((gbc->joypad.select & 0x20) == 0) {
-        result = (uint8_t)((result & 0xF0) | ((gbc->joypad.state >> 4) & 0x0F));
+        result &= (uint8_t)(0xF0 | ((gbc->joypad.state >> 4) & 0x0F));
     }
     return result;
 }
 
 void gbc_joypad_write(gbc_t *gbc, uint8_t data)
 {
+    uint8_t old_lines = gbc_joypad_read(gbc);
     gbc->joypad.select = data & 0x30;
+    if (old_lines & (uint8_t)~gbc_joypad_read(gbc) & 0x0F) {
+        gbc_mmu_request_interrupt(gbc, GBC_IF_JOYPAD);
+    }
 }
 

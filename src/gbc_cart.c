@@ -153,7 +153,8 @@ static uint16_t gbc_cart_mask_rom_bank(gbc_cart_t *cart, uint16_t bank, uint8_t 
         return 0;
     }
     bank %= cart->header.rom_banks;
-    if (force_switchable && bank == 0 && cart->header.mbc != GBC_MBC_NONE) {
+    if (force_switchable && bank == 0 && cart->header.mbc != GBC_MBC_NONE &&
+        cart->header.mbc != GBC_MBC5) {
         bank = 1;
     }
     return bank;
@@ -722,7 +723,7 @@ void gbc_cart_write(gbc_t *gbc, uint16_t addr, uint8_t data)
         } else if (addr < 0x4000) {
             cart->rom_bank = (uint16_t)(((data & 0x01) << 8) | (cart->rom_bank & 0xFF));
         } else if (addr < 0x6000) {
-            cart->ram_bank = data & 0x0F;
+            cart->ram_bank = data & (cart->header.has_rumble ? 0x07 : 0x0F);
         }
         cart->rom_bank = gbc_cart_mask_rom_bank(cart, cart->rom_bank, 1);
         break;

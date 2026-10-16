@@ -294,7 +294,11 @@ static int smoke_state_replay(gbc_t *gbc)
         uint32_t target = gbc->frame_count + 60;
         uint64_t cycles = 0;
         smoke_audio_hash = 2166136261UL;
-        while (gbc->frame_count < target && cycles < 12000000ULL) { cycles += gbc_step(gbc); }
+        while (gbc->frame_count < target && cycles < 12000000ULL) {
+            uint8_t consumed = gbc_step(gbc);
+            if (!consumed) break;
+            cycles += consumed;
+        }
         if (gbc->frame_count != target) { remove(path); return GBC_ERROR; }
         uint32_t actual[4] = {
             smoke_hash32((const uint8_t *)&gbc->cpu, sizeof(gbc->cpu)),
@@ -426,7 +430,13 @@ int main(int argc, char **argv)
             gbc_deinit(gbc);
             return 1;
         }
-        cycles_run += gbc_step(gbc);
+        uint8_t consumed = gbc_step(gbc);
+        if (!consumed) {
+            printf("FAIL emulation stopped at PC=%04X opcode=%02X\n", gbc->cpu.pc, gbc->cpu.last_opcode);
+            if (smoke_audio_file) { fclose(smoke_audio_file); smoke_audio_file = NULL; }
+            gbc_unload_rom_discard(gbc); gbc_deinit(gbc); return 1;
+        }
+        cycles_run += consumed;
     }
     /* The snapshot excludes the derived framebuffer. Capture the requested
      * run's hash before the replay produces later frames. */

@@ -115,6 +115,7 @@ uint32_t gbc_run_cycles(gbc_t *gbc, uint32_t budget)
                 cycles = gbc_fast_idle_cycles(gbc, budget - total);
                 gbc->cpu.cycles += cycles;
             } else cycles = gbc_cpu_step(gbc);
+            if (!cycles) break;
             uint8_t dots = gbc->mmu.double_speed ? (uint8_t)(cycles >> 1) : cycles;
             if (gbc->mmu.oam_dma_cycles || gbc->mmu.hdma_busy_cycles) {
                 gbc_mmu_step_dma(gbc, cycles);

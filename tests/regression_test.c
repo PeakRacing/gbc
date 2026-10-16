@@ -1043,8 +1043,205 @@ static void test_timer_zero_cycles_is_noop(void)
     gbc_deinit_static(&gbc);
 }
 
+static void test_joypad_visible_edges(void)
+{
+    gbc_t gbc;
+    gbc_init_static(&gbc);
+    gbc.mmu.io[0x0F] = 0;
+    gbc_joypad_set(&gbc, GBC_KEY_RIGHT, 1);
+    expect_u8("unselected key has no P1 edge", gbc.mmu.io[0x0F], 0);
+    expect_u8("unselected P1", gbc_mmu_read(&gbc, 0xFF00), 0xFF);
+    gbc_mmu_write(&gbc, 0xFF00, 0x20);
+    expect_u8("row select falling edge IRQ", gbc.mmu.io[0x0F] & GBC_IF_JOYPAD, GBC_IF_JOYPAD);
+    expect_u8("direction selected", gbc_mmu_read(&gbc, 0xFF00), 0xEE);
+    gbc.mmu.io[0x0F] = 0;
+    gbc_mmu_write(&gbc, 0xFF00, 0x20);
+    gbc_joypad_set(&gbc, GBC_KEY_RIGHT, 1);
+    expect_u8("stable lines no IRQ", gbc.mmu.io[0x0F], 0);
+    gbc_joypad_set(&gbc, GBC_KEY_RIGHT, 0);
+    expect_u8("release no falling edge", gbc.mmu.io[0x0F], 0);
+    gbc_joypad_set(&gbc, GBC_KEY_LEFT, 1);
+    expect_u8("selected press IRQ", gbc.mmu.io[0x0F] & GBC_IF_JOYPAD, GBC_IF_JOYPAD);
+    gbc_joypad_set(&gbc, GBC_KEY_A, 1);
+    gbc.mmu.io[0x0F] = 0;
+    gbc_mmu_write(&gbc, 0xFF00, 0);
+    expect_u8("both rows wired AND", gbc_mmu_read(&gbc, 0xFF00), 0xCC);
+    expect_u8("second row adds low line", gbc.mmu.io[0x0F] & GBC_IF_JOYPAD, GBC_IF_JOYPAD);
+    gbc_joypad_set(&gbc, GBC_KEY_RIGHT, 1);
+    gbc.mmu.io[0x0F] = 0;
+    gbc_mmu_write(&gbc, 0xFF00, 0x10);
+    gbc_mmu_write(&gbc, 0xFF00, 0x20);
+    expect_u8("new low line on row switch IRQ", gbc.mmu.io[0x0F] & GBC_IF_JOYPAD, GBC_IF_JOYPAD);
+    /* Only A/Right share P10; selecting either when it is already low adds no edge. */
+    gbc_joypad_set(&gbc, GBC_KEY_LEFT, 0);
+    gbc.mmu.io[0x0F] = 0;
+    gbc_mmu_write(&gbc, 0xFF00, 0x10);
+    expect_u8("shared low bit no duplicate IRQ", gbc.mmu.io[0x0F], 0);
+    uint8_t state = gbc.joypad.state;
+    gbc_joypad_set(&gbc, (gbc_key_t)-1, 1);
+    expect_u8("invalid negative key ignored", gbc.joypad.state, state);
+    gbc_deinit_static(&gbc);
+}
+
+static void test_invalid_opcodes_stop(void)
+{
+    static const uint8_t invalid[] = {0xD3,0xDB,0xDD,0xE3,0xE4,0xEB,0xEC,0xED,0xF4,0xFC,0xFD};
+    gbc_t gbc;
+    for (unsigned i = 0; i < sizeof(invalid); i++) {
+        gbc_init_static(&gbc);
+        gbc.cpu.pc = 0xC000;
+        gbc_mmu_write(&gbc, 0xC000, invalid[i]);
+        expect_u8("invalid opcode returns zero", gbc_cpu_step(&gbc), 0);
+        expect_u8("invalid opcode stops emulator", gbc.gbc_quit, 1);
+        expect_u8("invalid opcode retained", gbc.cpu.last_opcode, invalid[i]);
+        expect_int("invalid opcode does not invent cycles", gbc.cpu.cycles, 0);
+        gbc_deinit_static(&gbc);
+    }
+}
+
+static void test_cpu_arithmetic_and_stack(void)
+{
+    static const struct { uint8_t op, a, value, flags, result, out_flags; } alu[] = {
+        {0xC6,0x0F,1,0,0x10,0x20}, {0xC6,0xFF,1,0,0,0xB0},
+        {0xCE,0x7F,0,0x10,0x80,0x20}, {0xD6,0x10,1,0,0x0F,0x60},
+        {0xDE,0,0,0x10,0xFF,0x70}, {0xE6,0xF0,0x0F,0,0,0xA0},
+        {0xEE,0x55,0xAA,0,0xFF,0}, {0xF6,0x10,1,0,0x11,0},
+        {0xFE,0x10,0x20,0,0x10,0x50}
+    };
+    gbc_t gbc;
+    gbc_init_static(&gbc);
+    for (unsigned i = 0; i < sizeof(alu)/sizeof(alu[0]); i++) {
+        gbc.cpu.pc = 0xC000; gbc.cpu.af.w = (uint16_t)((alu[i].a << 8) | alu[i].flags);
+        gbc_mmu_write(&gbc, 0xC000, alu[i].op); gbc_mmu_write(&gbc, 0xC001, alu[i].value);
+        expect_u8("ALU immediate cycles", gbc_cpu_step(&gbc), 8);
+        expect_u8("ALU result", gbc.cpu.af.hi, alu[i].result);
+        expect_u8("ALU flags", gbc.cpu.af.lo, alu[i].out_flags);
+    }
+    static const struct { uint8_t cb, in, out, flags; } shifts[] = {
+        {0x00,0x80,1,0x10}, {0x28,0x81,0xC0,0x10}, {0x38,1,0,0x90},
+        {0x30,0xF0,0x0F,0}, {0x40,0,0,0xB0}, {0x80,1,0,0x10}
+    };
+    for (unsigned i = 0; i < sizeof(shifts)/sizeof(shifts[0]); i++) {
+        gbc.cpu.pc = 0xC000; gbc.cpu.bc.hi = shifts[i].in; gbc.cpu.af.lo = 0x10;
+        gbc_mmu_write(&gbc, 0xC000, 0xCB); gbc_mmu_write(&gbc, 0xC001, shifts[i].cb);
+        expect_u8("CB cycles", gbc_cpu_step(&gbc), 8);
+        expect_u8("CB result", gbc.cpu.bc.hi, shifts[i].out);
+        expect_u8("CB flags", gbc.cpu.af.lo, shifts[i].flags);
+    }
+    gbc.cpu.pc = 0xC000; gbc.cpu.bc.hi = 0x0F; gbc.cpu.af.lo = 0x10;
+    gbc_mmu_write(&gbc, 0xC000, 4); gbc_cpu_step(&gbc);
+    expect_u8("INC preserves carry and sets H", gbc.cpu.af.lo, 0x30);
+    expect_u8("INC result", gbc.cpu.bc.hi, 0x10);
+    gbc.cpu.pc = 0xC000; gbc.cpu.bc.hi = 0;
+    gbc_mmu_write(&gbc, 0xC000, 5); gbc_cpu_step(&gbc);
+    expect_u8("DEC flags", gbc.cpu.af.lo, 0x70);
+    expect_u8("DEC result", gbc.cpu.bc.hi, 0xFF);
+    gbc.cpu.pc = 0xC000; gbc.cpu.hl.w = 0x0FFF; gbc.cpu.bc.w = 1; gbc.cpu.af.lo = 0x80;
+    gbc_mmu_write(&gbc, 0xC000, 9); gbc_cpu_step(&gbc);
+    expect_u16("ADD HL", gbc.cpu.hl.w, 0x1000); expect_u8("ADD HL flags", gbc.cpu.af.lo, 0xA0);
+    gbc.cpu.pc = 0xC000; gbc.cpu.sp = 0x10;
+    gbc_mmu_write(&gbc, 0xC000, 0xE8); gbc_mmu_write(&gbc, 0xC001, 0xFF); gbc_cpu_step(&gbc);
+    expect_u16("ADD SP signed", gbc.cpu.sp, 0x0F); expect_u8("ADD SP flags", gbc.cpu.af.lo, 0x10);
+    gbc.cpu.pc = 0xC000; gbc.cpu.sp = 0xD000;
+    gbc_mmu_write(&gbc, 0xC000, 0xCD); gbc_mmu_write(&gbc, 0xC001, 0x10); gbc_mmu_write(&gbc, 0xC002, 0xC0);
+    expect_u8("CALL cycles", gbc_cpu_step(&gbc), 24);
+    expect_u16("CALL target", gbc.cpu.pc, 0xC010);
+    expect_u16("CALL return address", (uint16_t)(gbc_mmu_read(&gbc, gbc.cpu.sp) |
+        ((uint16_t)gbc_mmu_read(&gbc, (uint16_t)(gbc.cpu.sp + 1)) << 8)), 0xC003);
+    gbc_mmu_write(&gbc, 0xC010, 0xC9); expect_u8("RET cycles", gbc_cpu_step(&gbc), 16);
+    expect_u16("RET PC", gbc.cpu.pc, 0xC003); expect_u16("RET SP", gbc.cpu.sp, 0xD000);
+    gbc.cpu.bc.w = 0x1234;
+    gbc_mmu_write(&gbc, 0xC003, 0xC5); gbc_mmu_write(&gbc, 0xC004, 0xD1);
+    gbc_cpu_step(&gbc); gbc_cpu_step(&gbc);
+    expect_u16("PUSH POP pair", gbc.cpu.de.w, 0x1234); expect_u16("PUSH POP SP", gbc.cpu.sp, 0xD000);
+    gbc_deinit_static(&gbc);
+}
+
+static void test_mapper_boundaries(void)
+{
+    gbc_t gbc;
+    uint8_t *rom = malloc(2U * 1024U * 1024U);
+    expect_int("mapper fixture allocation", rom != NULL, 1);
+    if (!rom) return;
+    memset(rom, 0, 2U * 1024U * 1024U);
+    for (unsigned bank = 0; bank < 128; bank++) rom[bank * 0x4000 + 0x200] = (uint8_t)bank;
+    rom[0x147] = 3; rom[0x148] = 6; rom[0x149] = 3;
+    gbc_init_static(&gbc);
+    expect_int("MBC1 large fixture", gbc_load_rom(&gbc, rom, 2U * 1024U * 1024U), GBC_OK);
+    gbc_cart_write(&gbc, 0, 10);
+    gbc_cart_write(&gbc, 0x2000, 3); gbc_cart_write(&gbc, 0x4000, 2);
+    expect_u8("MBC1 high ROM bits", gbc_cart_read_rom(&gbc, 0x4200), 67);
+    gbc_cart_write(&gbc, 0x6000, 1);
+    expect_u8("MBC1 fixed region bank64", gbc_cart_read_rom(&gbc, 0x200), 64);
+    for (unsigned bank = 0; bank < 4; bank++) {
+        gbc_cart_write(&gbc, 0x4000, (uint8_t)bank);
+        gbc_cart_write_ram(&gbc, 0xA000, (uint8_t)(0xA0 + bank));
+    }
+    for (unsigned bank = 0; bank < 4; bank++) {
+        gbc_cart_write(&gbc, 0x4000, (uint8_t)bank);
+        expect_u8("MBC1 RAM bank isolation", gbc_cart_read_ram(&gbc, 0xA000), (uint8_t)(0xA0 + bank));
+    }
+    gbc_unload_rom_discard(&gbc);
+    rom[0x147] = 0x1E; rom[0x148] = 0; rom[0x149] = 4;
+    expect_int("MBC5 rumble fixture", gbc_load_rom(&gbc, rom, 2U * 1024U * 1024U), GBC_OK);
+    gbc_cart_write(&gbc, 0, 10);
+    gbc_cart_write(&gbc, 0x4000, 1); gbc_cart_write_ram(&gbc, 0xA000, 0x5A);
+    gbc_cart_write(&gbc, 0x4000, 9);
+    expect_u8("MBC5 motor bit is not RAM address", gbc.cart.ram_bank, 1);
+    expect_u8("MBC5 motor toggle preserves RAM bank", gbc_cart_read_ram(&gbc, 0xA000), 0x5A);
+    gbc_cart_write(&gbc, 0x2000, 0xFF); gbc_cart_write(&gbc, 0x3000, 1);
+    expect_u8("MBC5 out of range bank wraps", gbc_cart_read_rom(&gbc, 0x4200), 1);
+    gbc_cart_write(&gbc, 0x2000, 0); gbc_cart_write(&gbc, 0x3000, 0);
+    expect_u8("MBC5 switched bank zero allowed", gbc_cart_read_rom(&gbc, 0x4200), 0);
+    gbc_deinit_static(&gbc); free(rom);
+}
+
+#if (GBC_ENABLE_BOOT_ROM == 1)
+static void test_compat_palette_lookup(void)
+{
+    gbc_t gbc;
+    gbc_init_static(&gbc);
+    gbc.model = GBC_MODEL_DMG;
+    gbc.hardware_model = GBC_MODEL_CGB;
+    gbc.boot_compat = 1;
+    gbc.mmu.io[0x47] = gbc.mmu.io[0x48] = gbc.mmu.io[0x49] = 0x1B;
+    const uint16_t colors[4] = {0x001F, 0x03E0, 0x7C00, 0x7FFF};
+    for (unsigned i = 0; i < 4; i++) {
+        gbc.ppu.bg_palette[i*2] = (uint8_t)colors[i];
+        gbc.ppu.bg_palette[i*2+1] = (uint8_t)(colors[i] >> 8);
+        gbc.ppu.obj_palette[i*2] = (uint8_t)colors[3-i];
+        gbc.ppu.obj_palette[i*2+1] = (uint8_t)(colors[3-i] >> 8);
+        gbc.ppu.obj_palette[8+i*2] = (uint8_t)colors[i];
+        gbc.ppu.obj_palette[9+i*2] = (uint8_t)(colors[i] >> 8);
+    }
+    gbc.mmu.vram[0][0] = 0xFF; /* color ID 1 -> shade 2 -> blue */
+    gbc.mmu.io[0x40] = 0x91;
+    gbc_ppu_render_scanline(&gbc, 0);
+    expect_int("compat BG nonidentity blue", gbc.ppu.line[0], gbc_ppu_color(0,0,31));
+    gbc.mmu.io[0x40] = 0xF1; gbc.mmu.io[0x4B] = 7;
+    gbc_ppu_render_scanline(&gbc, 0);
+    expect_int("compat window nonidentity blue", gbc.ppu.line[0], gbc_ppu_color(0,0,31));
+    gbc.mmu.io[0x40] = 0x93;
+    gbc.mmu.oam[0] = 16; gbc.mmu.oam[1] = 8;
+    gbc.mmu.oam[2] = 0; gbc.mmu.oam[3] = 0;
+    gbc_ppu_render_scanline(&gbc, 0);
+    expect_int("compat OBP0 shade2 green", gbc.ppu.line[0], gbc_ppu_color(0,31,0));
+    gbc.mmu.oam[3] = 0x10;
+    gbc_ppu_render_scanline(&gbc, 0);
+    expect_int("compat OBP1 shade2 blue", gbc.ppu.line[0], gbc_ppu_color(0,0,31));
+    gbc_deinit_static(&gbc);
+}
+#endif
+
 int main(void)
 {
+#if (GBC_ENABLE_BOOT_ROM == 1)
+    test_compat_palette_lookup();
+#endif
+    test_joypad_visible_edges();
+    test_invalid_opcodes_stop();
+    test_cpu_arithmetic_and_stack();
+    test_mapper_boundaries();
     test_timer_zero_cycles_is_noop();
     test_jr_fetch_order();
     test_failed_load_retains_caller_rom();

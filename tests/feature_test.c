@@ -165,7 +165,13 @@ static void feature_setup(uint8_t type)
     feature_rom[0x147] = type;
     feature_rom[0x149] = type == 0x06 ? 0 : 2;
     CHECK(gbc_init_static(&feature_gbc) == GBC_OK);
+#if (GBC_FRAME_SKIP != 0)
+    feature_gbc.gbc_frame_skip_count = GBC_FRAME_SKIP;
+#endif
     CHECK(gbc_load_rom(&feature_gbc, feature_rom, sizeof(feature_rom)) == GBC_OK);
+#if (GBC_FRAME_SKIP != 0)
+    CHECK(feature_gbc.gbc_frame_skip_count == 0);
+#endif
     CHECK(gbc_persist_set_path(&feature_gbc, "feature_test") == GBC_OK);
     gbc_cart_write(&feature_gbc, 0, 0x0A);
 }

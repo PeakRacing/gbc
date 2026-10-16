@@ -490,8 +490,9 @@ uint8_t gbc_cpu_step(gbc_t *gbc)
                     cycles = 8;
                 }
             } else {
-                GBC_LOG_DEBUG("unimplemented opcode 0x%02X at 0x%04X\n", op, (unsigned)(cpu->pc - 1));
-                cycles = 4;
+                GBC_LOG_ERROR("invalid opcode 0x%02X at 0x%04X; emulation stopped\n", op, (unsigned)(cpu->pc - 1));
+                gbc->gbc_quit = 1;
+                return 0;
             }
             break;
         }

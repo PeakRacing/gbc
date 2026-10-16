@@ -340,6 +340,11 @@ static void test_random_scanlines(void)
     fast_setup(&fast, 1);
     for (unsigned scene = 0; scene < 10000; scene++) {
         fast.model = (scene & 1) ? GBC_MODEL_CGB : GBC_MODEL_DMG;
+#if (GBC_ENABLE_BOOT_ROM == 1)
+        fast.hardware_model = GBC_MODEL_CGB;
+        fast.boot_compat = fast.model == GBC_MODEL_DMG;
+        fast.boot_opri = fast.boot_compat;
+#endif
         uint8_t ly = random_byte() % 144;
         fast.mmu.io[0x44] = ly;
         for (unsigned i = 0; i < sizeof(fast.mmu.vram); i++) ((uint8_t *)fast.mmu.vram)[i] = random_byte();
@@ -465,9 +470,24 @@ static void test_all_register_transfers(void)
     }
     gbc_unload_rom_discard(&g); gbc_deinit_static(&g);
 }
+static void test_invalid_fast_instruction(void)
+{
+    gbc_t gbc;
+    fast_setup(&gbc, 0);
+    gbc.cpu.pc = 0xC000;
+    gbc_mmu_write(&gbc, 0xC000, 0xD3);
+    uint16_t divider = gbc.timer.div_counter;
+    expect_int("invalid FAST returns zero cycles", gbc_run_cycles(&gbc, 512), 0);
+    expect_u8("invalid FAST stops", gbc.gbc_quit, 1);
+    expect_u8("invalid FAST clears running guard", gbc.running, 0);
+    expect_u16("invalid FAST does not clock peripherals", gbc.timer.div_counter, divider);
+    gbc_deinit_static(&gbc);
+}
+
 int main(void)
 {
     core_reference_suite();
+    test_invalid_fast_instruction();
     test_budget_and_sync(); test_line_latch_and_cache(); test_audio_cadence_and_lifecycle();
     test_instruction_and_idle_equivalence(); test_audio_events();
     test_dma_stat_and_palette();

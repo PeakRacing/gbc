@@ -14,10 +14,35 @@ end
 set_warnings("allextra")
 set_languages("c11")
 
+target("differential_test", function ()
+    set_kind("phony")
+    set_default(false)
+    on_run(function ()
+        os.execv("python", {"../../tests/performance_regression.py", "--render-matrix"})
+    end)
+end)
+
+target("boot_core_test", function ()
+    set_kind("binary")
+    add_includedirs("../../tests/port", "../../inc")
+    add_defines("GBC_ENABLE_BOOT_ROM=1")
+    add_files("../../src/**.c", "../../tests/regression_test.c", "../../tests/fs_hooks.c")
+end)
+
+for _, fast in ipairs({false, true}) do
+    target(fast and "feature_fast_trim_test" or "feature_trim_test", function ()
+        set_kind("binary")
+        add_includedirs("../../tests/feature_port", "../../inc")
+        add_defines("GBC_FRAME_SKIP=2", "GBC_RAM_LACK=1", "GBC_HALT_BATCH_CYCLES=64")
+        if fast then add_defines("GBC_ENABLE_FAST_RUN=1", "GBC_FEATURE_FAST_RUN=1") end
+        add_files("../../src/**.c", "../../tests/feature_test.c")
+    end)
+end
+
 target("fast_run_test", function ()
     set_kind("binary")
     add_includedirs("../../tests/feature_port", "../../inc")
-    add_defines("GBC_ENABLE_FAST_RUN=1", "GBC_ENABLE_SOUND=1")
+    add_defines("GBC_ENABLE_FAST_RUN=1", "GBC_ENABLE_SOUND=1", "GBC_ENABLE_BOOT_ROM=1")
     add_files("../../src/**.c", "../../tests/fast_run_test.c", "../../tests/fs_hooks.c")
 end)
 
@@ -25,7 +50,7 @@ for _, swapped in ipairs({false, true}) do
     target(swapped and "fast_run_rgb565_swap_test" or "fast_run_rgb565_test", function ()
         set_kind("binary")
         add_includedirs("../../tests/feature_port", "../../inc")
-        add_defines("GBC_ENABLE_FAST_RUN=1", "GBC_ENABLE_SOUND=1", "GBC_COLOR_DEPTH=16",
+        add_defines("GBC_ENABLE_FAST_RUN=1", "GBC_ENABLE_SOUND=1", "GBC_ENABLE_BOOT_ROM=1", "GBC_COLOR_DEPTH=16",
                     swapped and "GBC_COLOR_SWAP=1" or "GBC_COLOR_SWAP=0")
         add_files("../../src/**.c", "../../tests/fast_run_test.c", "../../tests/fs_hooks.c")
     end)

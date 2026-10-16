@@ -15,6 +15,9 @@ static void gbc_reset(gbc_t *gbc)
     gbc->state_fault = 0;
 #endif
     gbc->frame_count = 0;
+#if (GBC_FRAME_SKIP != 0)
+    gbc->gbc_frame_skip_count = 0;
+#endif
     gbc->last_frame_ticks = 0;
     gbc->model = model;
     gbc_cart_reset(gbc);
@@ -197,6 +200,7 @@ uint8_t gbc_step(gbc_t *gbc)
         } else
 #endif
         cycles = gbc_cpu_step(gbc);
+    if (!cycles) { gbc->running = 0; return 0; }
     /* In CGB fast mode, the CPU runs at 8 MHz while PPU/APU still
      * run at 4 MHz. DIV/TIMA and serial follow the CPU clock.
      * Halve the cycles passed to PPU/APU so they advance
