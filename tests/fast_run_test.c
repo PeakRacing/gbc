@@ -59,6 +59,45 @@ static void test_budget_and_sync(void)
     gbc_deinit_static(&gbc);
 }
 
+static void fast_finish_line(gbc_t *gbc)
+{
+    unsigned remaining = 456 - gbc->ppu.dot_cycles;
+    while (remaining) {
+        uint8_t step = (uint8_t)(remaining > 252 ? 252 : remaining);
+        gbc_ppu_fast_step(gbc, step);
+        remaining -= step;
+    }
+}
+
+static void test_raster_write_visibility(void)
+{
+    static gbc_t fast, ref;
+    static const unsigned moments[] = {20, 80, 100, 260, 452};
+    for (unsigned model = 0; model < 2; model++) for (unsigned m = 0; m < 5; m++) {
+        fast_setup(&fast, (uint8_t)model);
+        gbc_mmu_write(&fast, 0xFF47, 0xE4);
+        gbc_mmu_write(&fast, 0x8000, 0xFF); /* color1 */
+        ref = fast; ref.fast = NULL; ref.run_mode = GBC_RUN_REFERENCE;
+        for (unsigned dot = 0; dot < 456; dot += 4) {
+            if (dot == moments[m]) {
+                gbc_mmu_write(&fast, 0xFF47, 0xFC);
+                gbc_mmu_write(&ref, 0xFF47, 0xFC);
+                if (model) {
+                    gbc_mmu_write(&fast, 0xFF68, 2); gbc_mmu_write(&ref, 0xFF68, 2);
+                    gbc_mmu_write(&fast, 0xFF69, 0); gbc_mmu_write(&ref, 0xFF69, 0);
+                    gbc_mmu_write(&fast, 0xFF68, 3); gbc_mmu_write(&ref, 0xFF68, 3);
+                    gbc_mmu_write(&fast, 0xFF69, 0); gbc_mmu_write(&ref, 0xFF69, 0);
+                }
+            }
+            gbc_fast_ppu_advance(&fast, 4); gbc_ppu_step(&ref, 4);
+        }
+        expect_int("raster RGB black at line end", fast.ppu.line[0], gbc_ppu_color(0,0,0));
+        expect_int("raster pixels match reference", memcmp(fast.ppu.line, ref.ppu.line, sizeof(ref.ppu.line)), 0);
+        expect_int("raster IO matches reference", memcmp(fast.mmu.io, ref.mmu.io, sizeof(ref.mmu.io)), 0);
+        gbc_deinit_static(&fast);
+    }
+}
+
 static void test_line_latch_and_cache(void)
 {
     gbc_t gbc;
@@ -71,15 +110,57 @@ static void test_line_latch_and_cache(void)
     gbc_mmu_write(&gbc, 0xFF47, 0xFC);
     gbc_ppu_fast_step(&gbc, 172);
     expect_u8("HBlank", gbc.ppu.mode, 0);
-    expect_int("latched color", gbc.gbc_draw_data[0], gbc_ppu_color(21, 21, 21));
+    gbc_ppu_fast_step(&gbc, 204);
+    expect_int("line end uses current palette", gbc.gbc_draw_data[0], gbc_ppu_color(0, 0, 0));
     expect_int("decoded row clean", gbc.fast->dirty[0][0] & 1, 0);
     gbc_mmu_write(&gbc, 0x8000, 0);
     expect_int("write dirty", gbc.fast->dirty[0][0] & 1, 1);
-    gbc_ppu_fast_step(&gbc, 204);
     expect_u8("next LY", gbc.mmu.io[0x44], 1);
     gbc_ppu_fast_step(&gbc, 80); gbc_ppu_fast_step(&gbc, 172);
+    gbc_ppu_fast_step(&gbc, 204);
     expect_int("next palette", gbc.gbc_draw_data[160], gbc_ppu_color(0, 0, 0));
     gbc_deinit_static(&gbc);
+}
+
+static void test_hblank_render_inputs(void)
+{
+    static gbc_t fast, ref;
+    for (unsigned kind = 0; kind < 4; kind++) {
+        fast_setup(&fast, 0);
+        gbc_mmu_write(&fast, 0xFF47, 0xE4);
+        gbc_mmu_write(&fast, 0xFF48, 0xE4);
+        /* tile0=color1, tile1=color2; background tile at x=8 uses tile1. */
+        gbc_mmu_write(&fast, 0x8000, 0xFF);
+        gbc_mmu_write(&fast, 0x8011, 0xFF);
+        gbc_mmu_write(&fast, 0x9801, 1);
+        gbc_mmu_write(&fast, 0x9C00, 1);
+        if (kind == 2) gbc_mmu_write(&fast, 0xFF40, 0x93);
+        ref = fast; ref.fast = NULL; ref.run_mode = GBC_RUN_REFERENCE;
+        for (unsigned dot = 0; dot < 456; dot += 4) {
+            if (dot == 320) {
+                gbc_t *contexts[2] = {&fast, &ref};
+                for (unsigned n = 0; n < 2; n++) {
+                    gbc_t *g = contexts[n];
+                    if (kind == 0) gbc_mmu_write(g, 0xFF43, 8);
+                    if (kind == 1) {
+                        gbc_mmu_write(g, 0xFF40, 0xF1);
+                        gbc_mmu_write(g, 0xFF4A, 0); gbc_mmu_write(g, 0xFF4B, 7);
+                    }
+                    if (kind == 2) {
+                        gbc_mmu_write(g, 0xFE00, 16); gbc_mmu_write(g, 0xFE01, 8);
+                        gbc_mmu_write(g, 0xFE02, 1); gbc_mmu_write(g, 0xFE03, 0);
+                    }
+                    if (kind == 3) {
+                        gbc_mmu_write(g, 0x8000, 0); gbc_mmu_write(g, 0x8001, 0xFF);
+                    }
+                }
+            }
+            gbc_fast_ppu_advance(&fast, 4); gbc_ppu_step(&ref, 4);
+        }
+        expect_int("HBlank live input independent gray", fast.ppu.line[0], gbc_ppu_color(10,10,10));
+        expect_int("HBlank live input reference pixels", memcmp(fast.ppu.line, ref.ppu.line, sizeof(ref.ppu.line)), 0);
+        gbc_deinit_static(&fast);
+    }
 }
 
 static void test_audio_cadence_and_lifecycle(void)
@@ -324,6 +405,7 @@ static void test_late_ly_write_selection(void)
     ref = fast; ref.fast = NULL; ref.run_mode = GBC_RUN_REFERENCE;
     gbc_ppu_render_scanline(&ref, 0);
     gbc_ppu_fast_step(&fast, (uint8_t)(fast.fast->mode3_end - 80));
+    fast_finish_line(&fast);
     expect_int("LY write reselects sprites", memcmp(fast.ppu.line, ref.ppu.line, sizeof(ref.ppu.line)), 0);
     gbc_deinit_static(&fast);
 }
@@ -361,6 +443,7 @@ static void test_random_scanlines(void)
         gbc_ppu_fast_step(&fast, 80);
         unsigned remaining = fast.fast->mode3_end - 80;
         gbc_ppu_fast_step(&fast, (uint8_t)remaining);
+        fast_finish_line(&fast);
         expect_int("random fast line", memcmp(fast.ppu.line, ref.ppu.line, sizeof(ref.ppu.line)), 0);
         expect_int("random priority", memcmp(fast.ppu.bg_priority, ref.ppu.bg_priority, sizeof(ref.ppu.bg_priority)), 0);
         expect_int("random IDs", memcmp(fast.ppu.bg_color_id, ref.ppu.bg_color_id, sizeof(ref.ppu.bg_color_id)), 0);
@@ -471,7 +554,7 @@ static void test_all_register_transfers(void)
     gbc_unload_rom_discard(&g); gbc_deinit_static(&g);
 }
 /* Independent RGB expectations: never derive expected pixels from reference
- * rendering or FAST's decoded palettes. Exercise Mode-2 latch and Mode-3 draw. */
+ * rendering or FAST's decoded palettes. Exercise the line-end draw event. */
 static void test_fast_compat_expected_colors(void)
 {
 #if (GBC_ENABLE_BOOT_ROM == 1)
@@ -515,6 +598,7 @@ static void test_fast_compat_expected_colors(void)
             gbc_fast_rebuild(&gbc);
             gbc_ppu_fast_step(&gbc, 80);
             gbc_ppu_fast_step(&gbc, (uint8_t)(gbc.fast->mode3_end - 80));
+            fast_finish_line(&gbc);
             unsigned shade = (mapping >> (id * 2)) & 3;
             unsigned expected = kind == 2 ? 3 - shade : shade;
             if (kind >= 2 && id == 0) expected = mapping & 3; /* transparent OBJ */
@@ -544,6 +628,8 @@ static void test_invalid_fast_instruction(void)
 int main(void)
 {
     core_reference_suite();
+    test_raster_write_visibility();
+    test_hblank_render_inputs();
     test_fast_compat_expected_colors();
     test_invalid_fast_instruction();
     test_budget_and_sync(); test_line_latch_and_cache(); test_audio_cadence_and_lifecycle();

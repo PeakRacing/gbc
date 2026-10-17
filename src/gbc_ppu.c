@@ -547,26 +547,29 @@ void gbc_ppu_step(gbc_t *gbc, uint8_t cycles)
 }
 
 #if (GBC_ENABLE_FAST_RUN == 1)
-static void gbc_ppu_fast_latch(gbc_t *gbc)
+static void gbc_ppu_fast_latch(gbc_t *gbc, uint8_t drawing)
 {
     gbc_fast_t *fast = gbc->fast;
-    /* Selection and rendering consume this Mode-2-end OAM snapshot. */
-    gbc_memcpy(fast->oam, gbc->mmu.oam, sizeof(fast->oam));
-    gbc_memcpy(fast->io, gbc->mmu.io, sizeof(fast->io));
-    gbc_memcpy(fast->bg, fast->live_bg, sizeof(fast->bg));
-    gbc_memcpy(fast->obj, fast->live_obj, sizeof(fast->obj));
-    gbc_memcpy(fast->dmg, fast->live_dmg, sizeof(fast->dmg));
-    fast->latched = 1;
+    /* Match the reference scanline renderer's line-end visibility. Mode-2
+     * selection below is only a timing estimate, never the rendered snapshot. */
+    if (drawing) {
+        gbc_memcpy(fast->oam, gbc->mmu.oam, sizeof(fast->oam));
+        gbc_memcpy(fast->io, gbc->mmu.io, sizeof(fast->io));
+        gbc_memcpy(fast->bg, fast->live_bg, sizeof(fast->bg));
+        gbc_memcpy(fast->obj, fast->live_obj, sizeof(fast->obj));
+        gbc_memcpy(fast->dmg, fast->live_dmg, sizeof(fast->dmg));
+        fast->latched = 1;
+    }
     fast->sprite_count = 0;
-    if (fast->io[0x40] & 2) {
-        uint8_t height = (fast->io[0x40] & 4) ? 16 : 8;
-        uint8_t ly = fast->io[0x44];
+    if (gbc->mmu.io[0x40] & 2) {
+        uint8_t height = (gbc->mmu.io[0x40] & 4) ? 16 : 8;
+        uint8_t ly = gbc->mmu.io[0x44];
         for (uint8_t i = 0; i < 40 && fast->sprite_count < 10; i++) {
-            int16_t sy = (int16_t)fast->oam[i * 4] - 16;
+            int16_t sy = (int16_t)gbc->mmu.oam[i * 4] - 16;
             if (ly >= sy && ly < sy + height) fast->sprites[fast->sprite_count++] = i;
         }
     }
-    uint16_t end = (uint16_t)(252 + (fast->io[0x43] & 7) + fast->sprite_count * 6);
+    uint16_t end = (uint16_t)(252 + (gbc->mmu.io[0x43] & 7) + fast->sprite_count * 6);
     fast->mode3_end = end > 289 ? 289 : end;
 }
 
@@ -588,7 +591,7 @@ void gbc_ppu_fast_step(gbc_t *gbc, uint8_t cycles)
         if (ly >= 144) { fast->next_dot = 456; gbc_ppu_set_mode(gbc, 1); }
         else if (ppu->dot_cycles < 80) { fast->next_dot = 80; gbc_ppu_set_mode(gbc, 2); }
         else {
-            gbc_ppu_fast_latch(gbc);
+            gbc_ppu_fast_latch(gbc, 0);
             if (ppu->dot_cycles < fast->mode3_end) {
                 fast->next_dot = fast->mode3_end; gbc_ppu_set_mode(gbc, 3);
             } else { fast->next_dot = 456; gbc_ppu_set_mode(gbc, 0); }
@@ -599,17 +602,20 @@ void gbc_ppu_fast_step(gbc_t *gbc, uint8_t cycles)
     do {
         uint8_t ly = gbc->mmu.io[0x44];
         if (fast->next_dot == 80) {
-            gbc_ppu_fast_latch(gbc);
+            gbc_ppu_fast_latch(gbc, 0);
             gbc_ppu_set_mode(gbc, 3);
             fast->next_dot = fast->mode3_end;
         } else if (fast->next_dot < 456) {
-            fast->rendering = 1;
-            gbc_ppu_render_scanline(gbc, ly);
-            fast->rendering = 0;
             gbc_ppu_set_mode(gbc, 0); /* HBlank DMA remains an event. */
             fast->next_dot = 456;
         } else {
             ppu->dot_cycles -= 456;
+            if (ly < 144) {
+                gbc_ppu_fast_latch(gbc, 1);
+                fast->rendering = 1;
+                gbc_ppu_render_scanline(gbc, ly);
+                fast->rendering = 0;
+            }
             ly++;
             if (ly > 153) { ly = 0; ppu->win_line = 0; }
             gbc->mmu.io[0x44] = ly;
