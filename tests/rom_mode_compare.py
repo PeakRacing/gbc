@@ -13,13 +13,25 @@ def main():
     p.add_argument('--reference', type=Path, required=True)
     p.add_argument('--fast', type=Path, required=True)
     p.add_argument('--rom-dir', type=Path, required=True)
+    p.add_argument('--manifest', type=Path, help='fixed list of relative path/sha256 entries; missing/mismatched ROMs fail')
     p.add_argument('--frames', type=int, default=60)
     p.add_argument('--output', type=Path, required=True)
     a = p.parse_args()
     if not 1 <= a.frames <= 1000000: p.error('invalid frame count')
     reference, fast = a.reference.resolve(strict=True), a.fast.resolve(strict=True)
     rows = []
-    roms = sorted(f.resolve() for f in a.rom_dir.rglob('*') if f.suffix.lower() in ('.gb', '.gbc') and f.is_file())
+    if a.manifest:
+        root = a.rom_dir.resolve(strict=True)
+        entries = json.loads(a.manifest.read_text(encoding='utf-8'))['roms']
+        roms = []
+        for entry in entries:
+            rom = (root / entry['path']).resolve(strict=True)
+            if not rom.is_relative_to(root): raise ValueError('manifest path escapes ROM directory')
+            with rom.open('rb') as fp: sha = hashlib.file_digest(fp, 'sha256').hexdigest()
+            if sha != entry['sha256']: raise ValueError('ROM identity mismatch: ' + entry['path'])
+            roms.append(rom)
+    else:
+        roms = sorted(f.resolve() for f in a.rom_dir.rglob('*') if f.suffix.lower() in ('.gb', '.gbc') and f.is_file())
     if not roms: p.error('no ROMs')
     with TemporaryDirectory(prefix='gbc-mode-compare-') as work:
         for rom in roms:

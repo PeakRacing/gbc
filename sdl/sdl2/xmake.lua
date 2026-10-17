@@ -14,6 +14,35 @@ end
 set_warnings("allextra")
 set_languages("c11")
 
+target("rom_mode_compare", function ()
+    set_kind("phony")
+    set_default(false)
+    add_deps("rom_test", "rom_fast_test")
+    on_run(function (target)
+        local romdir = os.getenv("GBC_ROM_COMPARE_DIR")
+        local manifest = os.getenv("GBC_ROM_COMPARE_MANIFEST")
+        local report = path.absolute("build/mode-compare.json")
+        if not romdir then
+            romdir = path.absolute("build/raster-roms")
+            os.execv("python", {"../../tests/create_raster_roms.py", romdir})
+            manifest = path.join(romdir, "manifest.json")
+        end
+        local args = {"../../tests/rom_mode_compare.py", "--reference", target:dep("rom_test"):targetfile(),
+                      "--fast", target:dep("rom_fast_test"):targetfile(), "--rom-dir", romdir,
+                      "--frames", "60", "--output", report}
+        if manifest then table.insert(args, "--manifest"); table.insert(args, manifest) end
+        os.execv("python", args)
+    end)
+end)
+
+target("rom_trace_test", function ()
+    set_kind("binary")
+    set_default(false)
+    add_includedirs("../../tests/rom_port", "../../inc")
+    add_defines("GBC_SMOKE_TRACE=1")
+    add_files("../../src/**.c", "../../tests/rom_smoke_test.c")
+end)
+
 target("differential_test", function ()
     set_kind("phony")
     set_default(false)

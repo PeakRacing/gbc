@@ -1,0 +1,20 @@
+{
+  "roms": [
+    {
+      "sha256": "6c1df0d0c395f485c4d9faecab2ab2305c65e5eadd7327234fd93571213eec0a",
+      "path": "GB 299个/洛克人世界4 Rockman World 4 (Japan).gb"
+    },
+    {
+      "sha256": "d0e4ff010ab013e519abd9950ab465f3369c76e23d82927c0f39b5e259d4febf",
+      "path": "GB 299个/蝙蝠侠 Batman - The Video Game (World).gb"
+    },
+    {
+      "sha256": "0ad0d3539ec1a77adfcf495dab9218c108f4d0cedf5575e9749c942f6e404823",
+      "path": "GB 299个/钟为蛙鸣 Kaeru no Tame ni Kane wa Naru (Japan).gb"
+    },
+    {
+      "sha256": "521dc62bcb424dc984691659317773740f8cdc1b5649101e1e875c17926e13fc",
+      "path": "GBC 181个/瓦里奥大陆2 被盗的财宝 Wario Land 2 (Japan) (SGB Enhanced) (GB Compatible).gbc"
+    }
+  ]
+}

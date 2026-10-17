@@ -3,9 +3,37 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      sensitive_roms:
+        description: Run four SHA-locked commercial ROMs on configured private runner
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
+  sensitive-roms:
+    if: github.event_name == 'workflow_dispatch' && inputs.sensitive_roms
+    runs-on: [self-hosted, linux, gbc-roms]
+    env:
+      GBC_ROM_COMPARE_DIR: ${{ vars.GBC_ROM_COMPARE_DIR }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and compare privately supplied SHA-locked ROMs
+        shell: bash
+        run: |
+          test -n "$GBC_ROM_COMPARE_DIR"
+          mkdir -p build-ci
+          gcc -std=c11 -O2 -Iinc -Itests/rom_port src/*.c tests/rom_smoke_test.c -o build-ci/rom-reference
+          gcc -std=c11 -O2 -Iinc -Itests/rom_port -DGBC_ENABLE_FAST_RUN=1 -DGBC_SMOKE_FAST_RUN=1 \
+            src/*.c tests/rom_smoke_test.c -o build-ci/rom-fast
+          python3 tests/rom_mode_compare.py --reference build-ci/rom-reference --fast build-ci/rom-fast \
+            --rom-dir "$GBC_ROM_COMPARE_DIR" --manifest tests/sensitive_roms.json \
+            --frames 60 --output build-ci/sensitive-mode-compare.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sensitive-mode-compare
+          path: build-ci/sensitive-mode-compare.json
   host:
     runs-on: ubuntu-latest
     steps:
@@ -45,8 +73,18 @@ jobs:
           python tests/host_benchmark.py --exe build-ci/rom-fast --rom build-ci/authored.gb
           --profile linux-gcc-O2-fast-stereo32k-fullframe --frames 3600 --repeats 3
           --min-fps 60 --output build-ci/host-throughput.json
+      - name: Full CPU/PPU reference versus FAST raster ROMs
+        shell: bash
+        run: |
+          gcc -std=c11 -O2 -Iinc -Itests/rom_port src/*.c tests/rom_smoke_test.c -o build-ci/rom-reference
+          python tests/create_raster_roms.py build-ci/raster-roms
+          python tests/rom_mode_compare.py --reference build-ci/rom-reference --fast build-ci/rom-fast \
+            --rom-dir build-ci/raster-roms --manifest build-ci/raster-roms/manifest.json \
+            --frames 60 --output build-ci/mode-compare.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: host-throughput
-          path: build-ci/host-throughput.json
+          path: |
+            build-ci/host-throughput.json
+            build-ci/mode-compare.json
