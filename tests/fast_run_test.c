@@ -470,6 +470,63 @@ static void test_all_register_transfers(void)
     }
     gbc_unload_rom_discard(&g); gbc_deinit_static(&g);
 }
+/* Independent RGB expectations: never derive expected pixels from reference
+ * rendering or FAST's decoded palettes. Exercise Mode-2 latch and Mode-3 draw. */
+static void test_fast_compat_expected_colors(void)
+{
+#if (GBC_ENABLE_BOOT_ROM == 1)
+    static gbc_t gbc;
+    const uint16_t raw[4] = {0x001F, 0x03E0, 0x7C00, 0x7FFF};
+    const gbc_color_t rgb[4] = {gbc_ppu_color(31,0,0), gbc_ppu_color(0,31,0),
+                               gbc_ppu_color(0,0,31), gbc_ppu_color(31,31,31)};
+    /* Every non-identity permutation, every source color, BG/window/OBP0/1. */
+    unsigned scenes = 0;
+    fast_setup(&gbc, 0);
+    gbc.hardware_model = GBC_MODEL_CGB; gbc.boot_compat = 1; gbc.boot_opri = 1;
+    for (unsigned mapping = 0; mapping < 256; mapping++) {
+        unsigned seen = 0;
+        for (unsigned id = 0; id < 4; id++) seen |= 1U << ((mapping >> (id * 2)) & 3);
+        if (seen != 15 || mapping == 0xE4) continue;
+        for (unsigned kind = 0; kind < 4; kind++) for (unsigned id = 0; id < 4; id++) {
+            memset(gbc.mmu.vram, 0, sizeof(gbc.mmu.vram));
+            memset(gbc.mmu.oam, 0xFF, sizeof(gbc.mmu.oam));
+            for (unsigned n = 0; n < 4; n++) {
+                gbc.ppu.bg_palette[n*2] = (uint8_t)raw[n];
+                gbc.ppu.bg_palette[n*2+1] = (uint8_t)(raw[n] >> 8);
+                gbc.ppu.obj_palette[n*2] = (uint8_t)raw[3-n];
+                gbc.ppu.obj_palette[n*2+1] = (uint8_t)(raw[3-n] >> 8);
+                gbc.ppu.obj_palette[8+n*2] = (uint8_t)raw[n];
+                gbc.ppu.obj_palette[9+n*2] = (uint8_t)(raw[n] >> 8);
+            }
+            gbc.mmu.io[0x47] = gbc.mmu.io[0x48] = gbc.mmu.io[0x49] = (uint8_t)mapping;
+            gbc.mmu.io[0x40] = kind == 1 ? 0xF1 : (kind >= 2 ? 0x93 : 0x91);
+            gbc.mmu.io[0x42] = gbc.mmu.io[0x43] = gbc.mmu.io[0x44] = gbc.mmu.io[0x4A] = 0;
+            gbc.mmu.io[0x4B] = 7;
+            /* BG/window use tile0; objects use tile1 so transparent ID0 can
+             * be verified over a known, distinct background color. */
+            unsigned tile = kind >= 2 ? 16 : 0;
+            gbc.mmu.vram[0][tile] = (id & 1) ? 0xFF : 0;
+            gbc.mmu.vram[0][tile+1] = (id & 2) ? 0xFF : 0;
+            if (kind >= 2) {
+                gbc.mmu.oam[0] = 16; gbc.mmu.oam[1] = 8;
+                gbc.mmu.oam[2] = 1; gbc.mmu.oam[3] = kind == 3 ? 0x10 : 0;
+            }
+            gbc.ppu.dot_cycles = 0; gbc.ppu.win_line = 0;
+            gbc_fast_rebuild(&gbc);
+            gbc_ppu_fast_step(&gbc, 80);
+            gbc_ppu_fast_step(&gbc, (uint8_t)(gbc.fast->mode3_end - 80));
+            unsigned shade = (mapping >> (id * 2)) & 3;
+            unsigned expected = kind == 2 ? 3 - shade : shade;
+            if (kind >= 2 && id == 0) expected = mapping & 3; /* transparent OBJ */
+            expect_int("FAST compat independent RGB", gbc.ppu.line[0], rgb[expected]);
+            scenes++;
+        }
+    }
+    expect_int("FAST compat scenes", scenes, 23 * 4 * 4);
+    gbc_deinit_static(&gbc);
+#endif
+}
+
 static void test_invalid_fast_instruction(void)
 {
     gbc_t gbc;
@@ -487,6 +544,7 @@ static void test_invalid_fast_instruction(void)
 int main(void)
 {
     core_reference_suite();
+    test_fast_compat_expected_colors();
     test_invalid_fast_instruction();
     test_budget_and_sync(); test_line_latch_and_cache(); test_audio_cadence_and_lifecycle();
     test_instruction_and_idle_equivalence(); test_audio_events();

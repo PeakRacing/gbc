@@ -4,6 +4,9 @@
  * Licensed under the Apache License, Version 2.0 (the "License");
  */
 #pragma once
+/* GBC_HALT_BATCH_CYCLES defaults centrally to 4. Override with 4..252 (multiple
+ * of 4), e.g. 64, to batch idle HALT only; gbc_step returns the consumed clocks.
+ * It changes control latency, not CPU frequency, and allocates no workspace. */
 
 #ifndef GBC_ENABLE_FAST_RUN
 #define GBC_ENABLE_FAST_RUN         (0)       /* optional workspace; reference remains default */

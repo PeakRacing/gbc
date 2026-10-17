@@ -4,6 +4,9 @@
  * Licensed under the Apache License, Version 2.0 (the "License");
  */
 #pragma once
+/* GBC_HALT_BATCH_CYCLES: central default 4; optional idle HALT batch 4..252,
+ * multiple of 4. Larger values change gbc_step's returned cycle budget, not
+ * emulation speed. Leave 4 for single-step debugging; MCU ports may choose 64. */
 #ifndef GBC_ENABLE_BOOT_ROM
 #define GBC_ENABLE_BOOT_ROM 1
 #endif
