@@ -63,6 +63,7 @@ static uint32_t smoke_audio_hash;
 #define SMOKE_TRACE_LOG_MAX     (64)
 
 static uint16_t smoke_trace_pc[SMOKE_TRACE_PC_MAX];
+static uint16_t smoke_trace_sp[SMOKE_TRACE_PC_MAX];
 static uint32_t smoke_trace_pc_head;
 static uint32_t smoke_trace_pc_count;
 static char smoke_trace_log[SMOKE_TRACE_LOG_MAX][72];
@@ -77,6 +78,7 @@ static void smoke_trace_note(gbc_t *gbc)
     uint8_t lcdc = gbc->mmu.io[0x40];
 
     smoke_trace_pc[smoke_trace_pc_head] = gbc->cpu.pc;
+    smoke_trace_sp[smoke_trace_pc_head] = gbc->cpu.sp;
     smoke_trace_pc_head = (smoke_trace_pc_head + 1U) % SMOKE_TRACE_PC_MAX;
     if (smoke_trace_pc_count < SMOKE_TRACE_PC_MAX) {
         smoke_trace_pc_count++;
@@ -133,7 +135,8 @@ static void smoke_trace_dump(void)
            (unsigned)smoke_trace_pc_count);
     start = (smoke_trace_pc_head + SMOKE_TRACE_PC_MAX - smoke_trace_pc_count) % SMOKE_TRACE_PC_MAX;
     for (i = 0; i < smoke_trace_pc_count; i++) {
-        printf(" 0x%04X", (unsigned)smoke_trace_pc[(start + i) % SMOKE_TRACE_PC_MAX]);
+        printf(" PC=%04X/SP=%04X", (unsigned)smoke_trace_pc[(start + i) % SMOKE_TRACE_PC_MAX],
+               (unsigned)smoke_trace_sp[(start + i) % SMOKE_TRACE_PC_MAX]);
         if ((i % 8U) == 7U || i + 1U == smoke_trace_pc_count) {
             printf("\n");
         }
@@ -430,9 +433,16 @@ int main(int argc, char **argv)
             gbc_deinit(gbc);
             return 1;
         }
+        uint16_t fetch_pc = gbc->cpu.pc;
         uint8_t consumed = gbc_step(gbc);
         if (!consumed) {
-            printf("FAIL emulation stopped at PC=%04X opcode=%02X\n", gbc->cpu.pc, gbc->cpu.last_opcode);
+            printf("FAIL emulation stopped: fetch PC=%04X next PC=%04X opcode=%02X SP=%04X IF=%02X IE=%02X region=%s\n",
+                   fetch_pc, gbc->cpu.pc, gbc->cpu.last_opcode, gbc->cpu.sp,
+                   gbc->mmu.io[0x0F], gbc->mmu.ie,
+                   fetch_pc >= 0xFE00 && fetch_pc < 0xFF80 ? "OAM/unusable/IO; inspect control flow" : "memory");
+#ifdef GBC_SMOKE_TRACE
+            smoke_trace_dump();
+#endif
             if (smoke_audio_file) { fclose(smoke_audio_file); smoke_audio_file = NULL; }
             gbc_unload_rom_discard(gbc); gbc_deinit(gbc); return 1;
         }

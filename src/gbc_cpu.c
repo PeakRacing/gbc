@@ -307,6 +307,7 @@ uint8_t gbc_cpu_step(gbc_t *gbc)
         cpu->cycles += 4;
         return 4;
     }
+    uint16_t opcode_pc = cpu->pc;
     op = cpu_read8(gbc);
     cpu->last_opcode = op;
 
@@ -490,7 +491,10 @@ uint8_t gbc_cpu_step(gbc_t *gbc)
                     cycles = 8;
                 }
             } else {
-                GBC_LOG_ERROR("invalid opcode 0x%02X at 0x%04X; emulation stopped\n", op, (unsigned)(cpu->pc - 1));
+                GBC_LOG_ERROR("invalid opcode 0x%02X at fetch PC=0x%04X (%s); next PC=0x%04X SP=0x%04X IF=0x%02X IE=0x%02X; emulation stopped\n",
+                    op, (unsigned)opcode_pc,
+                    opcode_pc >= 0xFE00 && opcode_pc < 0xFF80 ? "OAM/unusable/IO fetch; inspect control flow" : "memory fetch",
+                    (unsigned)cpu->pc, (unsigned)cpu->sp, gbc->mmu.io[0x0F], gbc->mmu.ie);
                 gbc->gbc_quit = 1;
                 return 0;
             }

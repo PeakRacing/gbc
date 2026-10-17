@@ -24,6 +24,8 @@ JSON保留主机、配置标签、ROM与可执行文件SHA256、样本、输出�
 信号相同仍不能证明硬件行为正确。
 
 GitHub工作流core-validation执行独立颜色测试和自制JR循环ROM基准，无商业ROM。
+还执行四个自制行内写入ROM的reference/FAST全帧对照；本地xmake及私有卡带CI
+配置见[补充审核](followup_review_20261017.md)。
 CI的60 HOST FPS只排除明显停滞/严重退化，不代表MCU达到60FPS，也不是代表游戏
 负载的性能目标。共享runner噪声和硬件变化限制跨运行比较，稳定的相对门槛应部署
 在固定runner；本地脚本支持已审核基线。工作流已添加，本轮未触发远端运行。
