@@ -1,0 +1,52 @@
+name: Core correctness and host throughput
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Gate logic and independent FAST colors
+        shell: bash
+        run: |
+          python tests/performance_tools_test.py
+          mkdir -p build-ci
+          for depth in 32 16; do
+            for swap in 0 1; do
+              gcc -std=c11 -O2 -D_POSIX_C_SOURCE=200809L -Iinc -Itests/feature_port \
+                -DGBC_ENABLE_FAST_RUN=1 -DGBC_ENABLE_SOUND=1 -DGBC_ENABLE_BOOT_ROM=1 \
+                -DGBC_COLOR_DEPTH=$depth -DGBC_COLOR_SWAP=$swap \
+                src/*.c tests/fast_run_test.c tests/fs_hooks.c -o build-ci/fast-test
+              build-ci/fast-test
+            done
+          done
+      - name: Build unpaced FAST ROM harness and authored fixture
+        shell: bash
+        run: |
+          gcc -std=c11 -O2 -Iinc -Itests/rom_port -DGBC_ENABLE_FAST_RUN=1 \
+            -DGBC_SMOKE_FAST_RUN=1 src/*.c tests/rom_smoke_test.c -o build-ci/rom-fast
+          python - <<'PY'
+          from pathlib import Path
+          rom = bytearray(32768)
+          rom[0x100:0x102] = bytes([0x18, 0xFE])  # own JR -2 loop
+          rom[0x134:0x13D] = b'BENCHTEST'
+          rom[0x143] = 0x80
+          Path('build-ci/authored.gb').write_bytes(rom)
+          PY
+      - name: Host-only throughput floor (not MCU acceptance)
+        run: >-
+          python tests/host_benchmark.py --exe build-ci/rom-fast --rom build-ci/authored.gb
+          --profile linux-gcc-O2-fast-stereo32k-fullframe --frames 3600 --repeats 3
+          --min-fps 60 --output build-ci/host-throughput.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: host-throughput
+          path: build-ci/host-throughput.json

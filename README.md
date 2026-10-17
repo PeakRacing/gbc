@@ -193,6 +193,8 @@ Illegal SM83 opcodes stop execution with an error log, `gbc_quit=1`, and a zero
 cycle return; callers of `gbc_step`/`gbc_run_cycles` must stop on zero progress.
 Defaults live in `inc/gbc_default.h`; port headers override platform choices.
 See [external-report review](docs/external_review_20261016.md).
+Repeatable host throughput gates, CI scope and externally measured MCU acceptance
+are described in [performance gates](docs/performance_gates.md).
 
 ## Optional playback adaptation
 

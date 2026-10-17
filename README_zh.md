@@ -160,6 +160,7 @@ PATH中的GCC选择，并保留旧Windows路径回退。缺少Git历史时可通
 
 非法SM83 opcode会记录错误、设置gbc_quit并返回零周期；调用方须在零进展时停止。
 参见[外部报告逐项审核](docs/external_review_20261016.md)。
+主机重复基准、CI门槛与外部MCU实测数据验收见[性能验收入口](docs/performance_gates.md)。
 
 ## 可选音频播放适配
 
