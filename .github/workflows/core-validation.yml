@@ -46,6 +46,8 @@ jobs:
         run: |
           python tests/performance_tools_test.py
           mkdir -p build-ci
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -Iport tests/rgb565_scale_test.c -o build-ci/scale-test
+          build-ci/scale-test
           for depth in 32 16; do
             for swap in 0 1; do
               gcc -std=c11 -O2 -D_POSIX_C_SOURCE=200809L -Iinc -Itests/feature_port \

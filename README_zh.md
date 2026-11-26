@@ -164,6 +164,10 @@ PATH中的GCC选择，并保留旧Windows路径回退。缺少Git历史时可通
 
 ## 可选音频播放适配
 
+RGB565 移植层可用 `port/gbc_rgb565_scale.h` 中的 `gbc_rgb565_scale3()` 进行三倍最近邻缩放。
+调用方传入两块互不重叠的缓冲区、矩形首像素及以 16 位像素计的行步长，并负责裁剪、黑边和显示提交。
+在 `sdl/sdl2` 运行 `xmake run rgb565_scale_test` 可验证缩放像素和行间填充数据。
+
 低性能 MCU 可在移植层选用 `port/gbc_audio_stretch.h` 的整数立体声时间拉伸，
 减少模拟速度波动时的补零欠载。参见[接口约束与实测限制](docs/audio_stretch.md)。
 该模块不提升模拟帧率，不修改核心和 SDL 的默认播放策略。

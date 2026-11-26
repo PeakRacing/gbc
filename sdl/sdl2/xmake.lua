@@ -136,6 +136,12 @@ target("core_test", function ()
     add_files(gbc_dir .. "/tests/fs_hooks.c")
 end)
 
+target("rgb565_scale_test", function ()
+    set_kind("binary")
+    add_includedirs("../../port")
+    add_files("../../tests/rgb565_scale_test.c")
+end)
+
 target("rom_test", function ()
     set_kind("binary")
 

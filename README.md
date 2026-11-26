@@ -179,8 +179,7 @@ baseline sources. This validates semantic equivalence, not a speed threshold.
 `xmake run differential_test` runs the matrix from `sdl/sdl2`.
 Sound-enabled builds now emit silent PCM at the configured cadence with NR52
 off while channel clocks remain frozen. No new configuration or save format is
-introduced. Board-only scaling, profiling hooks and compiler LTO flags stay in
-the firmware repository. See [review and measured limits](docs/performance_review.md).
+introduced. See [review and measured limits](docs/performance_review.md).
 
 `GBC_HALT_BATCH_CYCLES` defaults to 4; MCU ports may opt into bounded idle
 HALT aggregation (for example 64). `gbc_step` then returns the accumulated
@@ -189,14 +188,22 @@ CPU clocks while retaining 4-clock peripheral/PCM granularity. See
 Run `python tests/performance_regression.py --render-matrix` for the expanded
 renderer and idle HALT differential matrix.
 
-Illegal SM83 opcodes stop execution with an error log, `gbc_quit=1`, and a zero
-cycle return; callers of `gbc_step`/`gbc_run_cycles` must stop on zero progress.
+Illegal SM83 opcodes stop execution with an error log and `gbc_quit=1`. Callers
+of `gbc_step` and `gbc_run_cycles` must stop on zero progress or `gbc_quit`.
+A batch may return cycles accumulated before the fault.
 Defaults live in `inc/gbc_default.h`; port headers override platform choices.
 See [external-report review](docs/external_review_20261016.md).
 Repeatable host throughput gates, CI scope and externally measured MCU acceptance
 are described in [performance gates](docs/performance_gates.md).
 
-## Optional playback adaptation
+## Optional frontend helpers
+
+For RGB565 output, `port/gbc_rgb565_scale.h` provides `gbc_rgb565_scale3()`.
+It expands each input row and copies it to the next two rows. Pass the first
+pixel of each rectangle and the full row strides in 16-bit pixels. The two
+buffers must be disjoint and large enough for their respective rectangles.
+The frontend owns clipping, letterboxing, cache handoff and display submission.
+Run `xmake run rgb565_scale_test` from `sdl/sdl2` to check pixel values and row padding.
 
 MCU ports with variable production speed can opt into the integer stereo PCM
 helper in `port/gbc_audio_stretch.h`. See [its integration contract and measured
